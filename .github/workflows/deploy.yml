@@ -1,0 +1,171 @@
+name: Deploy dashboard
+
+# Builds on every pull request, deploys to the VPS only from main.
+# One-time setup and the required variables are documented in DEPLOYMENT.md.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never let two deploys overlap. A queued deploy waits instead of cancelling
+# the one already running, so the server is never left half-updated.
+concurrency:
+  group: dashboard-deploy
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  build-and-deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      # NEXT_PUBLIC_* values are baked into the browser bundle at build time,
+      # so they must come from repository variables, not the server .env file.
+      NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+      NEXT_PUBLIC_DEMO_MODE: ${{ vars.NEXT_PUBLIC_DEMO_MODE || 'false' }}
+
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER || 'deploy_gc' }}
+      VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+      DEPLOY_PATH: ${{ vars.DASHBOARD_DEPLOY_PATH }}
+      PM2_APP: ${{ vars.DASHBOARD_PM2_APP || 'guest-accreditation-dashboard' }}
+      HEALTHCHECK_URL: ${{ vars.DASHBOARD_HEALTHCHECK_URL }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Validate build configuration
+        run: |
+          set -euo pipefail
+          if [ -z "${NEXT_PUBLIC_API_URL:-}" ]; then
+            echo "::error::Set the repository variable NEXT_PUBLIC_API_URL (for example https://api.example.com/api)."
+            exit 1
+          fi
+          case "$NEXT_PUBLIC_API_URL" in
+            *localhost*|*127.0.0.1*|*192.168.*)
+              echo "::error::NEXT_PUBLIC_API_URL points at a local address; the browser bundle would not reach the production API."
+              exit 1
+              ;;
+          esac
+          if [ "${NEXT_PUBLIC_DEMO_MODE:-false}" = "true" ]; then
+            echo "::error::NEXT_PUBLIC_DEMO_MODE=true must not be deployed to production."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Configure SSH
+        if: github.event_name != 'pull_request'
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VPS_HOST:-}" ] || [ -z "${DEPLOY_PATH:-}" ]; then
+            echo "::error::Set vars.VPS_HOST and vars.DASHBOARD_DEPLOY_PATH."
+            exit 1
+          fi
+          if [ -z "${VPS_SSH_KEY:-}" ]; then
+            echo "::error::Set secrets.VPS_SSH_KEY."
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          if [ -n "${VPS_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          fi
+
+      - name: Check deploy path
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          ssh -p "$VPS_PORT" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" \
+            "test -d '$DEPLOY_PATH' || { echo 'Missing deploy path: $DEPLOY_PATH'; exit 1; }; mkdir -p '$DEPLOY_PATH/.next.incoming' '$DEPLOY_PATH/public.incoming'"
+
+      - name: Upload build
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          SSH="ssh -p $VPS_PORT -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=yes"
+
+          # Upload beside the live directories, then swap them in one move so
+          # visitors never read a half-uploaded chunk. The rest of the project
+          # directory (.env.local, pm2 config, logs) is left untouched.
+          rsync -az --delete --exclude 'cache/' -e "$SSH" \
+            .next/ "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/.next.incoming/"
+          rsync -az --delete -e "$SSH" \
+            public/ "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/public.incoming/"
+          rsync -az -e "$SSH" \
+            package.json package-lock.json next.config.ts \
+            "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/"
+
+      - name: Restart dashboard
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          ssh -p "$VPS_PORT" -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" \
+            "DEPLOY_PATH='$DEPLOY_PATH' PM2_APP='$PM2_APP' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$DEPLOY_PATH"
+
+          # PM2 and Node are often installed through nvm, which non-interactive
+          # SSH sessions do not load automatically.
+          if [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh"; fi
+          export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
+
+          node --version
+          npm ci
+
+          # Swap the compiled output into place. The previous build is kept
+          # until the restart succeeds, so a failure leaves something to
+          # restore manually.
+          rm -rf .next.old public.old
+          if [ -d .next ]; then mv .next .next.old; fi
+          if [ -d public ]; then mv public public.old; fi
+          mv .next.incoming .next
+          mv public.incoming public
+
+          pm2 restart "$PM2_APP" --update-env
+          pm2 save
+
+          rm -rf .next.old public.old
+          REMOTE
+
+      - name: Health check
+        if: github.event_name != 'pull_request' && vars.DASHBOARD_HEALTHCHECK_URL != ''
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 "$HEALTHCHECK_URL"

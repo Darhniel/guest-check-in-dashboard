@@ -48,6 +48,25 @@ export interface CustomField {
     options?: string[];
 }
 
+export interface OrganizerSummary {
+    id: number;
+    slug: string;
+    name: string;
+    api_base_url: string;
+    is_active: boolean;
+}
+
+/** Console editor payload: the summary plus the recipe being edited. */
+export interface OrganizerDetail extends OrganizerSummary {
+    recipe: Record<string, unknown>;
+    /** Events bound to this organizer; a bound organizer keeps its slug. */
+    event_count: number;
+    /** True when the backend omitted api.auth because this role may not read it. */
+    auth_redacted?: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
 export interface Event {
     id: number;
     name: string;
@@ -60,6 +79,8 @@ export interface Event {
     daily_schedule: Record<string, { start: string; end: string }>;
     enforce_hours: boolean;
     is_active: boolean;
+    organizer?: OrganizerSummary | null;
+    organizer_id?: number | null;
     created_by: User;
     locations: Location[];
     categories: GuestCategory[];
@@ -205,6 +226,8 @@ export interface ReportRecentCheckin {
     ambassador: string | null;
     date: string;
     time: string | null;
+    /** Which system recorded the check-in. Older payloads omit this. */
+    source?: 'native' | 'organizer';
 }
 
 export interface ReportGuest {
@@ -224,6 +247,14 @@ export interface ReportGuest {
     last_checkin_date: string | null;
     last_checkin_time: string | null;
     location: string | null;
+    /** Which system recorded the accreditation. */
+    source?: 'native' | 'organizer';
+}
+
+export interface ReportSourceTotals {
+    source: string;
+    checkins: number;
+    guests: number;
 }
 
 export interface ReportCustomField {
@@ -248,6 +279,11 @@ export interface ReportSummary {
     first_checkin_date: string | null;
     last_checkin_at: string | null;
     avg_checkins_per_day: number;
+    native_guests?: number;
+    native_checkins?: number;
+    organizer_guests?: number;
+    organizer_checkins?: number;
+    sources?: ReportSourceTotals[];
     daily: ReportDailyPoint[];
 }
 

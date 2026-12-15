@@ -19,12 +19,20 @@ import {
     Upload,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import type { CustomField, Event } from '@/types';
+import type { CustomField, Event, OrganizerSummary } from '@/types';
+import { useApiQuery } from '@/hooks/useApi';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -57,6 +65,7 @@ const formSchema = z
         start_date: z.string().min(1, 'Choose a start date.'),
         end_date: z.string().min(1, 'Choose an end date.'),
         enforce_hours: z.boolean(),
+        organizer_id: z.number().nullable().optional(),
         locations: z
             .array(
                 z.object({
@@ -77,6 +86,13 @@ const formSchema = z
         ),
     })
     .superRefine((data, context) => {
+        if (data.organizer_id == null) {
+            context.addIssue({
+                code: 'custom',
+                path: ['organizer_id'],
+                message: 'Choose an organizer for this event.',
+            });
+        }
         if (data.start_date && data.end_date && data.end_date < data.start_date) {
             context.addIssue({
                 code: 'custom',
@@ -185,6 +201,7 @@ export function EventForm({ event }: { event?: Event }) {
             start_date: event?.start_date ?? '',
             end_date: event?.end_date ?? '',
             enforce_hours: event?.enforce_hours ?? true,
+            organizer_id: event?.organizer?.id ?? event?.organizer_id ?? null,
             locations:
                 event?.locations?.length
                     ? event.locations.map((location, index) => ({
@@ -227,6 +244,7 @@ export function EventForm({ event }: { event?: Event }) {
     const eventName = useWatch({ control, name: 'name' });
     const locationText = useWatch({ control, name: 'location_text' });
     const enforceHours = useWatch({ control, name: 'enforce_hours' });
+    const organizersQuery = useApiQuery<OrganizerSummary[]>('/organizers/');
 
     const daysList = useMemo(() => {
         if (!startDate || !endDate || endDate < startDate) return [];
@@ -467,6 +485,62 @@ export function EventForm({ event }: { event?: Event }) {
                                     placeholder="Eko Convention Centre, Lagos"
                                     {...register('location_text')}
                                 />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label>
+                                    Organizer
+                                    <span className="text-destructive">*</span>
+                                </Label>
+                                <Controller
+                                    control={control}
+                                    name="organizer_id"
+                                    render={({ field }) => (
+                                        <Select
+                                            value={
+                                                field.value != null
+                                                    ? String(field.value)
+                                                    : null
+                                            }
+                                            onValueChange={(value) =>
+                                                field.onChange(
+                                                    value
+                                                        ? Number(value)
+                                                        : null
+                                                )
+                                            }
+                                        >
+                                            <SelectTrigger
+                                                className="w-full"
+                                                aria-label="Organizer"
+                                                aria-invalid={Boolean(
+                                                    errors.organizer_id
+                                                )}
+                                            >
+                                                <SelectValue placeholder="Choose an organizer" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {(organizersQuery.data ?? []).map(
+                                                    (organizer) => (
+                                                        <SelectItem
+                                                            key={organizer.id}
+                                                            value={String(
+                                                                organizer.id
+                                                            )}
+                                                        >
+                                                            {organizer.name}
+                                                        </SelectItem>
+                                                    )
+                                                )}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                                />
+                                {fieldError(errors.organizer_id?.message)}
+                                <p className="text-[11px] text-muted-foreground">
+                                    The organizer whose API serves this event&apos;s
+                                    guest roster and accreditation.
+                                </p>
                             </div>
 
                             <div className="grid gap-3 sm:grid-cols-2">

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useDeferredValue, useMemo, useState, useEffect } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
     ArrowUpRight,
     BarChart3,
@@ -71,16 +71,9 @@ function ReportStat({
     tone,
 }: PlayfulReportStatProps) {
     const animatedValue = useAnimatedNumber(targetValue, 1500); // 1.5s playful duration
-    const [isFinished, setIsFinished] = useState(false);
-
-    useEffect(() => {
-        if (animatedValue === targetValue && targetValue > 0) {
-            setIsFinished(true);
-            // Reset the flag after animation completes so it can re-trigger if data changes
-            const timer = setTimeout(() => setIsFinished(false), 400);
-            return () => clearTimeout(timer);
-        }
-    }, [animatedValue, targetValue]);
+    // The pop is a one-shot flourish, so it is derived from the count-up
+    // landing rather than stored in state and reset by an effect.
+    const isFinished = animatedValue === targetValue && targetValue > 0;
 
     // Format the number (e.g., 1234 -> "1,234")
     const formattedValue = new Intl.NumberFormat('en-US').format(animatedValue);
@@ -96,8 +89,10 @@ function ReportStat({
                     </p>
                     <div className="mt-1 flex items-baseline gap-1">
                         <span
-                            className={`text-[28px] font-bold leading-none tracking-tight tabular-nums transition-transform duration-300 [transition-timing-function:var(--ease-spring)] ${isFinished ? 'animate-pop-finish' : ''
-                                }`}
+                            className={cn(
+                                'text-[28px] font-bold leading-none tracking-tight tabular-nums transition-transform duration-300 [transition-timing-function:var(--ease-spring)]',
+                                isFinished && 'animate-pop-finish'
+                            )}
                         >
                             {formattedValue}
                         </span>

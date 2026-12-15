@@ -1,5 +1,6 @@
 import {
     BarChart3,
+    Building2,
     CalendarDays,
     LayoutDashboard,
     ShieldCheck,
@@ -28,6 +29,12 @@ export const navItems: NavItem[] = [
         label: 'Events',
         shortLabel: 'Events',
         icon: CalendarDays,
+    },
+    {
+        href: '/dashboard/organizers',
+        label: 'Organizers',
+        shortLabel: 'Orgs',
+        icon: Building2,
     },
     {
         href: '/dashboard/ambassadors',

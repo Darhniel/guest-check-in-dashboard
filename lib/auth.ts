@@ -57,7 +57,8 @@ export const isAccessTokenExpired = (): boolean => {
     }
 };
 
-export const isDemoMode = DEMO_MODE;
+// export const isDemoMode = DEMO_MODE;
+export const isDemoMode = false;
 
 /**
  * Signs into the locally generated demo workspace. Only available when the

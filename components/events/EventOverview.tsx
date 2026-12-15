@@ -87,7 +87,12 @@ export function EventOverview({ event }: Props) {
                             )}
                         </p>
 
-                        <div className="mt-5 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
+                        <div className="mt-5 grid gap-4 border-t border-border pt-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <Meta label="Organizer">
+                                <span className="truncate">
+                                    {event.organizer?.name ?? 'Not set'}
+                                </span>
+                            </Meta>
                             <Meta label="Created by">
                                 <span className="flex items-center gap-2">
                                     <Avatar

@@ -1,23 +1,21 @@
 #!/bin/bash
+#
+# Manual fallback only. GitHub Actions deploys on every push to main; see
+# DEPLOYMENT.md and .github/workflows/deploy.yml.
+#
+# Do not run this on the server while a workflow deploy is in progress.
+# It deploys the checkout it is run from; it does not pull from GitHub.
 
-# Exit immediately if a command exits with a non-zero status
-set -e
+set -euo pipefail
 
-echo "📥 Pulling latest changes..."
-git pull origin main
+echo "Installing dependencies..."
+npm ci
 
-echo "📦 Installing dependencies..."
-npm install
-# Or if you use yarn: yarn install
-# Or if you use pnpm: pnpm install
-
-echo "🏗️ Building the Next.js app..."
+echo "Building the Next.js app..."
 npm run build
-# This creates the .next folder with optimized production code
 
-echo "🔄 Restarting the Next.js server..."
-# OPTION A: If you are using PM2 (Recommended for production)
-pm2 restart guest-accreditation-dashboard
-# Replace 'nextjs-app' with whatever name you gave your PM2 process
+echo "Restarting the Next.js server..."
+pm2 restart "${PM2_APP:-guest-accreditation-dashboard}" --update-env
+pm2 save
 
-echo "✅ Deployment complete!"
+echo "Deployment complete."

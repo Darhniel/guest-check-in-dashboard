@@ -182,6 +182,9 @@ export function GuestTable({ guests }: { guests: ReportGuest[] }) {
                                 <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                                     {guest.category ?? 'Uncategorized'} ·{' '}
                                     {guest.ticket_number}
+                                    {guest.source === 'organizer'
+                                        ? ' · Organizer'
+                                        : ''}
                                 </p>
                             </div>
 

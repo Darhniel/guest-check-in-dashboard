@@ -134,6 +134,7 @@ function BrandPanel() {
 }
 
 export default function LoginPage() {
+    console.log('isDemoMode', isDemoMode);
     const router = useRouter();
     const [email, setEmail] = useState(
         isDemoMode ? 'admin@accreditation.app' : ''
